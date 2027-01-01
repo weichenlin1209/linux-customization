@@ -1,12 +1,17 @@
 ---
 # 模組:ime — Fcitx5 + McBopomofo(tags: ime)
-# 相依:apt(mcbopomofo PPA 已由 apt 模組加入)
+# 自足:內含 mcbopomofo-ppa repo 設定(tasks/repos.yml 子集;fcitx5 本體來自 distro)
 
 - name: "ime | 安裝 fcitx5 與前端/設定套件"
   ansible.builtin.apt:
     name: "{{ fcitx5_packages }}"
     state: present
   become: true
+
+- name: "ime | 確保 mcbopomofo-ppa repo(單獨 --tags ime 亦可執行)"
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/repos.yml"
+  vars:
+    repos_subset: [mcbopomofo-ppa]
 
 - name: "ime | 安裝小麥注音 fcitx5-mcbopomofo(PPA)"
   ansible.builtin.apt:

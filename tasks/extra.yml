@@ -1,11 +1,17 @@
 ---
 # 模組:extra — 工具鏈、字型、群組、Docker、Node(tags: extra)
-# 相依:apt(docker / nodesource repo 已由 apt 模組加入)
+# 自足:內含 docker / nodesource repo 設定(tasks/repos.yml 子集);
+#       Node 採 state=latest,可覆蓋任何先前的 distro nodejs。
 
-- name: "extra | 安裝 Node.js(來源:{{ node_install_method }})"
+- name: "extra | 確保 docker / nodesource repo(單獨 --tags extra 亦可執行)"
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/repos.yml"
+  vars:
+    repos_subset: [docker, nodesource]
+
+- name: "extra | 安裝 Node.js(來源:{{ node_install_method }};latest = 覆蓋既有 distro 版)"
   ansible.builtin.apt:
     name: nodejs
-    state: present
+    state: latest
   become: true
   when: node_install_method in ['nodesource', 'apt']
 

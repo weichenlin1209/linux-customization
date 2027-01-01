@@ -1,0 +1,58 @@
+---
+# 共用子程式:第三方 APT repo(金鑰 + deb822 + 快取刷新)—— 資料驅動、冪等。
+# 呼叫者(任何模組單獨執行 --tags X 皆自足,不暗賴執行順序):
+#   apt.yml   —— 不傳 repos_subset = 全部 repo
+#   extra.yml —— repos_subset: [docker, nodesource]
+#   ime.yml   —— repos_subset: [mcbopomofo-ppa]
+
+- name: "repos | 計算本次 repo 子集"
+  ansible.builtin.set_fact:
+    _repos: "{{ (apt_repositories | selectattr('name', 'in', repos_subset) if (repos_subset is defined) else apt_repositories) | list }}"
+
+- name: "repos | 確保 /etc/apt/keyrings 存在"
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+  become: true
+
+- name: "repos | 部署內建 PPA 金鑰(files/apt-keys,隨 repo 提交;--check 安全)"
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/files/{{ item.key_file }}"
+    dest: "/etc/apt/keyrings/{{ item.name }}.{{ item.key_ext }}"
+    mode: "0644"
+  loop: "{{ _repos | selectattr('key_file', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  become: true
+
+- name: "repos | 下載上游 repo 金鑰 → /etc/apt/keyrings/"
+  ansible.builtin.get_url:
+    url: "{{ item.key_url }}"
+    dest: "/etc/apt/keyrings/{{ item.name }}.{{ item.key_ext }}"
+    mode: "0644"
+  loop: "{{ _repos | selectattr('key_url', 'defined') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  become: true
+  # 註:keyserver.ubuntu.com 不支援 HEAD,--check 模式的 get_url 會 405;
+  # PPA 金鑰已改為隨 repo 提交(copy),此 task 僅服務直連上游金鑰。
+
+- name: "repos | 設定 deb822 repositories(/etc/apt/sources.list.d/*.sources)"
+  ansible.builtin.deb822_repository:
+    name: "{{ item.name }}"
+    types: deb
+    uris: "{{ item.uris }}"
+    suites: "{{ item.suites }}"
+    components: "{{ item.components }}"
+    signed_by: "/etc/apt/keyrings/{{ item.name }}.{{ item.key_ext }}"
+    state: present
+    enabled: true
+  loop: "{{ _repos }}"
+  loop_control:
+    label: "{{ item.name }}"
+  become: true
+  notify: "handlers | 更新 APT 套件快取"
+
+- name: "repos | 立即刷新快取(執行 pending handler)"
+  ansible.builtin.meta: flush_handlers

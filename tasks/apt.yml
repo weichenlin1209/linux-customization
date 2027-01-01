@@ -1,6 +1,6 @@
 ---
 # 模組:apt — APT 上游來源與基礎套件(tags: apt)
-# 相依:無(根基模組;所有第三方 repo 含 PPA 於此統一設定)
+# 相依:無(根基模組;全部 repo 於此統一設定,經共用子程式 tasks/repos.yml)
 
 - name: "apt | 更新 Ubuntu 官方庫快取(一小時快取有效)"
   ansible.builtin.apt:
@@ -14,51 +14,8 @@
     state: present
   become: true
 
-- name: "apt | 確保 /etc/apt/keyrings 存在"
-  ansible.builtin.file:
-    path: /etc/apt/keyrings
-    state: directory
-    mode: "0755"
-  become: true
-
-- name: "apt | 部署內建 PPA 金鑰(files/apt-keys,隨 repo 提交;--check 安全)"
-  ansible.builtin.copy:
-    src: "{{ playbook_dir }}/files/{{ item.key_file }}"
-    dest: "/etc/apt/keyrings/{{ item.name }}.{{ item.key_ext }}"
-    mode: "0644"
-  loop: "{{ apt_repositories | selectattr('key_file', 'defined') | list }}"
-  loop_control:
-    label: "{{ item.name }}"
-  become: true
-
-- name: "apt | 下載上游 repo 金鑰 → /etc/apt/keyrings/"
-  ansible.builtin.get_url:
-    url: "{{ item.key_url }}"
-    dest: "/etc/apt/keyrings/{{ item.name }}.{{ item.key_ext }}"
-    mode: "0644"
-  loop: "{{ apt_repositories | selectattr('key_url', 'defined') | list }}"
-  loop_control:
-    label: "{{ item.name }}"
-  become: true
-
-- name: "apt | 設定 deb822 repositories(/etc/apt/sources.list.d/*.sources)"
-  ansible.builtin.deb822_repository:
-    name: "{{ item.name }}"
-    types: deb
-    uris: "{{ item.uris }}"
-    suites: "{{ item.suites }}"
-    components: "{{ item.components }}"
-    signed_by: "/etc/apt/keyrings/{{ item.name }}.{{ item.key_ext }}"
-    state: present
-    enabled: true
-  loop: "{{ apt_repositories }}"
-  loop_control:
-    label: "{{ item.name }}"
-  become: true
-  notify: "handlers | 更新 APT 套件快取"
-
-- name: "apt | 立即刷新快取(執行 pending handler)"
-  ansible.builtin.meta: flush_handlers
+- name: "apt | 設定全部第三方 repositories(金鑰 + deb822 + 快取刷新)"
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/repos.yml"
 
 - name: "apt | 安裝上游管理套件(Vivaldi / Signal / Tailscale / Syncthing / KeePassXC)"
   ansible.builtin.apt:
