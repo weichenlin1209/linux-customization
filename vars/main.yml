@@ -63,7 +63,7 @@ apt_repositories:
   - name: docker
     uris: https://download.docker.com/linux/ubuntu
     suites: "{{ ansible_distribution_release }}"
-    components: main
+    components: stable   # Docker 官方元件為 stable(Release:Components: stable edge test nightly)——寫 main 會被 apt 以 N: 提示靜默跳過
     key_url: https://download.docker.com/linux/ubuntu/gpg
     key_ext: asc
 

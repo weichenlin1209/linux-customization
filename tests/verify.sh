@@ -55,6 +55,7 @@ vals = {
     "NVIM_VERSION":     d["nvim_version"],
     "JAVA_MAJOR":       d["java_major_version"],
     "NODE_MAJOR":       d["node_major_version"],
+    "NODE_METHOD":      d["node_install_method"],
     "PNPM_VERSION":     d["pnpm_version"],
     "UV_VERSION":       d["uv_version"],
     "OPENCODE_VERSION": d["opencode_version"],
@@ -180,6 +181,21 @@ for r in $REPO_NAMES; do
   [ -f "/etc/apt/sources.list.d/$r.sources" ] || { miss=$((miss + 1)); printf '      缺 .sources:%s\n' "$r"; }
 done
 if [ "$miss" -eq 0 ]; then pass "deb822 sources ${REPO_COUNT}/${REPO_COUNT} 齊備"; else fail "deb822 sources 缺 $miss 個"; fi
+
+# 快取可見性守衛:deb822 只保證檔案存在,不保證 repo 可抓;
+# apt 對缺失元件僅 N: 提示即靜默跳過 —— 以下兩項把該失敗類別變成可偵測。
+if apt-cache policy docker-ce 2>/dev/null | grep -q 'download.docker.com'; then
+  pass "docker repo 已反映於 apt 快取(docker-ce 可見)"
+else
+  fail "docker-ce 不在 apt 快取" "常見因:元件寫錯(Docker 應為 stable);sudo apt update 觀察 N:/E: 訊息"
+fi
+if [ "${NODE_METHOD:-}" = "nodesource" ]; then
+  if apt-cache policy nodejs 2>/dev/null | grep -q 'deb.nodesource.com'; then
+    pass "nodejs 候選來自 NodeSource"
+  else
+    fail "nodejs 候選非 NodeSource" "nodesource repo 未反映於快取;sudo apt update 觀察輸出"
+  fi
+fi
 
 systemctl is-active --quiet tailscaled 2>/dev/null && pass "tailscaled 運行中" || fail "tailscaled 未運行"
 if systemctl --user is-active --quiet syncthing.service 2>/dev/null; then
