@@ -184,6 +184,7 @@ terminal_application: konsole   # Dolphin / KDE「開啟終端機」讀 kdegloba
 terminal_service: org.kde.konsole.desktop
 kde_virtual_desktops: 4         # 虛擬桌面數(kwinrc [Desktops] Number;--notify + KWin reconfigure 即時套用)
 kde_virtual_desktop_rows: 1     # 虛擬桌面列數(kwinrc [Desktops] Rows)
+kde_panel_hiding: autohide      # 面板隱藏:滑鼠靠近螢幕邊緣才浮現(Plasma scripting:none|autohide|dodgewindows|windowsgobelow)
 sddm_manage: true
 sddm_theme: breeze
 sddm_allow_restart: false       # true = handler 直接 restart sddm(會中斷圖形階段,慎用)

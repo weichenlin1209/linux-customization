@@ -84,6 +84,45 @@
   changed_when: false
   when: kwin_vd_number_write is changed or kwin_vd_rows_write is changed
 
+# ---------- 面板自動隱藏(Task manager 所在面板;Plasma scripting DBus,即時套用)----------
+# 官方介面 org.kde.PlasmaShell.evaluateScript(KDE DBus XML:script in → string output out)
+- name: "desktop | 讀取面板隱藏模式差異計數"
+  ansible.builtin.command:
+    argv:
+      - dbus-send
+      - --session
+      - --print-reply=literal
+      - --dest=org.kde.plasmashell
+      - /PlasmaShell
+      - org.kde.PlasmaShell.evaluateScript
+      - "string:var ps=panels(); var want='{{ kde_panel_hiding }}'; var bad=0; for (var i=0;i<ps.length;i++){ if(ps[i].hiding!==want){bad++;} } print(bad);"
+  register: panel_hiding_check
+  changed_when: false
+  failed_when: false
+  # SSH / 無圖形 session:dbus 不可達 → rc≠0 → 下一 task 靜默跳過
+
+- name: "desktop | 設定全部面板隱藏 = {{ kde_panel_hiding }}(滑鼠靠近邊緣才浮現)"
+  ansible.builtin.command:
+    argv:
+      - dbus-send
+      - --session
+      - --type=method_call
+      - --dest=org.kde.plasmashell
+      - /PlasmaShell
+      - org.kde.PlasmaShell.evaluateScript
+      - "string:var ps=panels(); for (var i=0;i<ps.length;i++){ ps[i].hiding='{{ kde_panel_hiding }}'; }"
+  when:
+    - panel_hiding_check.rc == 0
+    - (panel_hiding_check.stdout | trim) != '0'
+
+- name: "desktop | 面板隱藏提示"
+  ansible.builtin.debug:
+    msg: >-
+      面板已設為 {{ kde_panel_hiding }}:滑鼠觸及螢幕邊緣即浮現,其餘時間隱藏。
+      設定由 plasmashell 持久化,重登後維持;SSH(無 DBus session)環境下本區任務靜默跳過,
+      登入後重跑 --tags desktop 即可。
+  when: panel_hiding_check.rc == 0
+
 # ---------- keyd(選用/預留)----------
 - name: "desktop | 確保 /etc/keyd 存在"
   ansible.builtin.file:

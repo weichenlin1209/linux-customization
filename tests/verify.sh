@@ -64,6 +64,7 @@ vals = {
     "TERMINAL_SVC":     d["terminal_service"],
     "KDE_VDESKTOPS":    d["kde_virtual_desktops"],
     "KDE_VROWS":        d["kde_virtual_desktop_rows"],
+    "KDE_PANEL_HIDING": d["kde_panel_hiding"],
     "KWIN_IM":          d["fcitx5_wayland_launcher"],
     "IME_GTK":          "set" if d["ime_set_gtk_im_module"] else "unset",
     "IME_QT":           "set" if d["ime_set_qt_im_module"] else "unset",
@@ -263,6 +264,15 @@ if have kreadconfig6; then
   else fail "虛擬桌面列數不符" "期望 $KDE_VROWS,實際 ${cur:-<空>}"; fi
 fi
 [ -f /etc/sddm.conf.d/50-ansible.conf ] && pass "SDDM drop-in 已部署" || fail "/etc/sddm.conf.d/50-ansible.conf 缺"
+
+out="$(dbus-send --session --print-reply=literal --dest=org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "string:var ps=panels(); var want='${KDE_PANEL_HIDING}'; var bad=0; for(var i=0;i<ps.length;i++){ if(ps[i].hiding!==want){bad++;} } print(bad);" 2>/dev/null)"
+if [ $? -ne 0 ]; then
+  warn "面板隱藏無法經 DBus 查詢" "需於圖形 session 執行(plasmashell DBus)"
+elif [ "$(printf '%s' "$out" | tr -d '[:space:]')" = "0" ]; then
+  pass "面板隱藏 = ${KDE_PANEL_HIDING}(全部面板)"
+else
+  fail "面板隱藏不符" "期望 ${KDE_PANEL_HIDING};相差 $(printf '%s' "$out" | tr -d '[:space:]') 個面板"
+fi
 
 # ============================================================ extra
 header "extra|工具鏈 / 群組 / Docker / 字型"
