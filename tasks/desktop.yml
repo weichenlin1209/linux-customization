@@ -52,6 +52,38 @@
       TerminalService={{ terminal_service }}。重新啟動 Dolphin 後,Shift+F4「開啟終端機」生效。
       注意:F4 內嵌終端機(konsolepart)不受此設定影響。
 
+# ---------- KDE 虛擬桌面(kwinrc [Desktops])----------
+- name: "desktop | 讀取 kwinrc 目前虛擬桌面數(Number)"
+  ansible.builtin.command: kreadconfig6 --file kwinrc --group Desktops --key Number
+  register: kwin_vd_number
+  changed_when: false
+  failed_when: false
+
+- name: "desktop | 設定虛擬桌面數 = {{ kde_virtual_desktops }}"
+  ansible.builtin.command: >-
+    kwriteconfig6 --notify --file kwinrc --group Desktops --key Number {{ kde_virtual_desktops }}
+  register: kwin_vd_number_write
+  when: kwin_vd_number.stdout != (kde_virtual_desktops | string)
+
+- name: "desktop | 讀取 kwinrc 目前虛擬桌面列數(Rows)"
+  ansible.builtin.command: kreadconfig6 --file kwinrc --group Desktops --key Rows
+  register: kwin_vd_rows
+  changed_when: false
+  failed_when: false
+
+- name: "desktop | 設定虛擬桌面列數 = {{ kde_virtual_desktop_rows }}"
+  ansible.builtin.command: >-
+    kwriteconfig6 --notify --file kwinrc --group Desktops --key Rows {{ kde_virtual_desktop_rows }}
+  register: kwin_vd_rows_write
+  when: kwin_vd_rows.stdout != (kde_virtual_desktop_rows | string)
+
+- name: "desktop | 即時套用:KWin reconfigure(有圖形 session 時;SSH 下靜默跳過,登入後生效)"
+  ansible.builtin.command: >-
+    dbus-send --session --dest=org.kde.KWin --type=method_call /KWin org.kde.KWin.reconfigure
+  failed_when: false
+  changed_when: false
+  when: kwin_vd_number_write is changed or kwin_vd_rows_write is changed
+
 # ---------- keyd(選用/預留)----------
 - name: "desktop | 確保 /etc/keyd 存在"
   ansible.builtin.file:

@@ -62,6 +62,8 @@ vals = {
     "REPO_COUNT":       len(d["apt_repositories"]),
     "TERMINAL_APP":     d["terminal_application"],
     "TERMINAL_SVC":     d["terminal_service"],
+    "KDE_VDESKTOPS":    d["kde_virtual_desktops"],
+    "KDE_VROWS":        d["kde_virtual_desktop_rows"],
     "KWIN_IM":          d["fcitx5_wayland_launcher"],
     "IME_GTK":          "set" if d["ime_set_gtk_im_module"] else "unset",
     "IME_QT":           "set" if d["ime_set_qt_im_module"] else "unset",
@@ -253,6 +255,12 @@ if have kreadconfig6; then
   cur="$(kreadconfig6 --file kdeglobals --group General --key TerminalService)"
   if [ "$cur" = "$TERMINAL_SVC" ]; then pass "TerminalService = $TERMINAL_SVC"
   else fail "TerminalService ≠ $TERMINAL_SVC(實際 ${cur:-<空>})"; fi
+  cur="$(kreadconfig6 --file kwinrc --group Desktops --key Number)"
+  if [ "$cur" = "$KDE_VDESKTOPS" ]; then pass "虛擬桌面數 = $KDE_VDESKTOPS"
+  else fail "虛擬桌面數不符" "期望 $KDE_VDESKTOPS,實際 ${cur:-<空>}"; fi
+  cur="$(kreadconfig6 --file kwinrc --group Desktops --key Rows)"
+  if [ "$cur" = "$KDE_VROWS" ]; then pass "虛擬桌面列數 = $KDE_VROWS"
+  else fail "虛擬桌面列數不符" "期望 $KDE_VROWS,實際 ${cur:-<空>}"; fi
 fi
 [ -f /etc/sddm.conf.d/50-ansible.conf ] && pass "SDDM drop-in 已部署" || fail "/etc/sddm.conf.d/50-ansible.conf 缺"
 
