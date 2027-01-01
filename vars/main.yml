@@ -1,0 +1,252 @@
+---
+# ==========================================================================
+# ansible-workstation 變數中樞
+# 版本釘選於此 —— 升級任何工具只改本檔,不動 tasks。
+# 所有版本 / sha256 / 金鑰指紋均於 2027-01-01 對上游逐一查核。
+# ==========================================================================
+
+# ============ 使用者與路徑 ============
+target_user: "{{ lookup('env', 'USER') }}"   # 預設 = 執行者;pre_tasks 驗證一致性
+target_home: "{{ ansible_env.HOME }}"
+
+supported_releases:
+  - resolute   # Kubuntu 26.04 —— 本 playbook 唯一調校目標
+
+# ============ APT:基礎套件 ============
+base_packages:
+  - curl
+  - git
+  - wget
+  - gpg
+  - ca-certificates
+  - rsync               # dev / opencode 模組的 synchronize 依賴
+  - wl-clipboard        # Wayland 剪貼簿(nvim 與 SSH session 互通)
+  - tmux
+  - keyd                # 鍵盤重映射 daemon(resolute universe 官方套件)
+  - build-essential     # Treesitter 等編譯
+  - desktop-file-utils  # handler:update-desktop-database
+  - jq                  # opencode 模組的 JSON 處理
+  - libfuse2t64         # AppImage Type-2(FUSE)執行期
+
+# ============ APT:第三方 repositories(deb822 .sources)============
+# 金鑰落地 /etc/apt/keyrings/<name>.<ext>;armored 金鑰 apt ≥ 2.4 直接支援。
+# 金鑰輪替時:刪除對應 /etc/apt/keyrings/ 檔案後重跑。
+apt_repositories:
+  - name: vivaldi
+    uris: https://repo.vivaldi.com/stable/deb/
+    suites: stable            # Vivaldi 與發行版無關
+    components: main
+    key_url: https://repo.vivaldi.com/stable/linux_signing_key.pub
+    key_ext: asc              # armored
+
+  - name: signal
+    uris: https://updates.signal.org/desktop/apt
+    suites: xenial            # Signal 官方對所有發行版統一使用 xenial suite
+    components: main
+    key_url: https://updates.signal.org/desktop/apt/keys.asc
+    key_ext: asc
+
+  - name: tailscale
+    uris: https://pkgs.tailscale.com/stable/ubuntu
+    suites: "{{ ansible_distribution_release }}"
+    components: main
+    key_url: "https://pkgs.tailscale.com/stable/ubuntu/{{ ansible_distribution_release }}.noarmor.gpg"
+    key_ext: gpg              # 已 dearmor 之二進位金鑰
+
+  - name: syncthing
+    uris: https://apt.syncthing.net
+    suites: syncthing         # 與發行版無關
+    components: stable
+    key_url: https://syncthing.net/release-key.gpg
+    key_ext: gpg              # 二進位
+
+  - name: docker
+    uris: https://download.docker.com/linux/ubuntu
+    suites: "{{ ansible_distribution_release }}"
+    components: main
+    key_url: https://download.docker.com/linux/ubuntu/gpg
+    key_ext: asc
+
+  - name: nodesource
+    uris: "https://deb.nodesource.com/node_{{ node_major_version }}.x"
+    suites: nodistro          # NodeSource 2023+ 統一 suite,不分發行版
+    components: main
+    key_url: https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key
+    key_ext: asc
+
+  - name: keepassxc-ppa       # KeePassXC 維護者官方 PPA(上游無自營 apt repo)
+    uris: https://ppa.launchpadcontent.net/phoerious/keepassxc/ubuntu
+    suites: "{{ ansible_distribution_release }}"
+    components: main
+    key_url: "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x{{ ppa_keepassxc_fingerprint }}"
+    key_ext: asc
+
+  - name: mcbopomofo-ppa      # 小麥注音(第三方 PPA;Ubuntu 官方庫未收錄)
+    uris: https://ppa.launchpadcontent.net/alvin99/fcitx5-mcbopomofo/ubuntu
+    suites: "{{ ansible_distribution_release }}"
+    components: main
+    key_url: "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x{{ ppa_mcbopomofo_fingerprint }}"
+    key_ext: asc
+
+# PPA 簽署金鑰指紋(釘選,防 trust-on-first-use)
+ppa_keepassxc_fingerprint: "D89C66D0E31FEA2874EBD20561922AB60068FCD6"
+ppa_mcbopomofo_fingerprint: "4622FC3BE9EAB7C7D2769366FBD2AA5776102305"
+
+# 經上述 repo 安裝之應用
+apt_managed_packages:
+  - vivaldi-stable
+  - signal-desktop
+  - tailscale
+  - syncthing
+  - keepassxc
+
+# ============ Java ============
+java_major_version: 25   # LTS;resolute 官方庫原生供給
+java_home: "/usr/lib/jvm/java-{{ java_major_version }}-openjdk-amd64"
+
+# ============ Neovim(LazyVim 需 ≥ 0.8)============
+nvim_install_method: tarball   # tarball(官方 release → /opt,版本釘選)| apt
+nvim_version: "0.13.0"
+nvim_checksum: "sha256:c5729f72f4e1928b5a986237f6b9e0751471724734389c3d6110dab857a805a0"
+
+# ============ Node.js / pnpm / uv ============
+node_install_method: nodesource   # nodesource | apt(resolute 內建 nodejs 22.22.1)| none
+node_major_version: 26            # Active LTS(2026-10 起)
+
+pnpm_version: "12.31.0"           # 12 為 stable line(原生執行檔,不需 Node)
+pnpm_checksum: "sha256:d944b01e5fd762fef32b70e8ffcfbf52ff59d3c4d68f3c0b0122a4d24ca07c6a"
+
+uv_version: "0.14.0"
+uv_checksum: "sha256:5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
+
+# ============ Docker ============
+docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+
+# ============ opencode ============
+opencode_version: "2.7.0"   # npm @opencode/cli(V2)
+# 官方遷移文件:V1 相容欄位(provider)持續受支援、in-memory 正規化;
+# 建議的現代化路徑是在 opencode 內請其遷移。本開關僅做機械式鍵改名,預設關閉。
+opencode_modernize_provider: false
+
+# ============ AppImage ============
+localsend_version: "1.19.1"
+localsend_checksum: "sha256:4759ffbe0e6bfe126ff27025b151a803333ed05afe97a9407b5457812a6800ff"
+beeper_version: "4.3.462"
+# Beeper 官方 feed 不提供簽章雜湊;首次下載後可自行 sha256sum 補記於 appimages.beeper.checksum
+
+appimages:
+  - name: localsend
+    desktop_name: LocalSend
+    description: LocalSend — 區域網路跨平台檔案傳送
+    filename: "LocalSend-{{ localsend_version }}-linux-x86-64.AppImage"
+    url: "https://github.com/localsend/localsend/releases/download/v{{ localsend_version }}/LocalSend-{{ localsend_version }}-linux-x86-64.AppImage"
+    checksum: "{{ localsend_checksum }}"
+    categories: Network;Utility;
+  - name: beeper
+    desktop_name: Beeper
+    description: Beeper — 全平台聊天訊息聚合
+    filename: "Beeper-{{ beeper_version }}-x86_64.AppImage"
+    url: "https://beeper-desktop.download.beeper.com/builds/Beeper-{{ beeper_version }}-x86_64.AppImage"
+    # checksum: sha256:...(未定義 = 不驗證;上游未發布雜湊)
+    categories: Network;
+
+# ============ 字型 ============
+nerd_font_family: JetBrainsMono
+nerd_font_version: "3.5.1"
+nerd_font_checksum: "sha256:fab782a66f7d3019da64f6572db9fc5d3a4bcb19f9fa13e2d8a62e3693d6396e"
+
+# ============ 輸入法(Fcitx5 + McBopomofo)============
+fcitx5_packages:
+  - fcitx5
+  - fcitx5-config-qt
+  - fcitx5-frontend-gtk3
+  - fcitx5-frontend-gtk4
+  - fcitx5-frontend-qt6
+  - kde-config-fcitx5
+  - im-config
+
+fcitx5_wayland_launcher: /usr/share/applications/fcitx5-wayland-launcher.desktop
+fcitx5_default_im: mcbopomofo   # 與現行設定一致(預設輸入法 = 小麥注音)
+ime_manage_profile: true        # 僅在 ~/.config/fcitx5/profile 不存在時部署
+ime_set_gtk_im_module: false    # 預設不設:與 KWin text-input-v3 衝突(Electron 系受害)
+ime_set_qt_im_module: false     # 同上
+
+# ============ 桌面 ============
+terminal_application: konsole   # Dolphin / KDE「開啟終端機」讀 kdeglobals(非 dolphinrc)
+terminal_service: org.kde.konsole.desktop
+sddm_manage: true
+sddm_theme: breeze
+sddm_allow_restart: false       # true = handler 直接 restart sddm(會中斷圖形階段,慎用)
+keyd_manage: false              # true = 部署 /etc/keyd/default.conf(templates/keyd.conf.j2)
+keyd_extra: ""                  # keyd 自訂綁定區塊(僅 keyd_manage: true 時使用)
+
+# ============ 開發 ============
+lazyvim_local_src: "{{ playbook_dir }}/files/nvim"      # LazyVim 本機路徑部署來源
+lazyvim_cli_packages:
+  - ripgrep
+  - fd-find
+  - unzip
+  - cmake     # 部分 LazyVim extra(rocks.nvim 等)需要;curl / jq 已在 base_packages
+custom_scripts_src: "{{ playbook_dir }}/files/scripts"  # 內容 → /usr/local/bin(0755)
+
+# ============ Git ============
+git_user_name: "Windson"
+git_user_email: "info@windson.cc"
+git_pull_rebase: true
+git_aliases:
+  st: status
+  co: checkout
+  br: branch
+  ci: commit
+  lg: "log --oneline --graph --decorate"
+
+# ============ 群組(容器 / ROCm GPU / USB 除錯)============
+extra_groups:
+  - docker   # 注意:docker 群組等同 root 權限
+  - video
+  - render
+  - dialout
+
+# ============ 安全(secrets 模組)============
+secrets_mode: manual            # manual(僅框架 + 指引)| vault(解密落地)
+secrets_deploy_ssh_config: true
+secrets_vault_files: []         # vault 模式:{src: files/secrets/x.kdbx, dest: Documents/x.kdbx}
+ssh_default_identity: ~/.ssh/id_ed25519
+
+# SSH 主機清單(自現行 ~/.ssh/config 移植;新增主機改這裡,不改範本)
+ssh_hosts:
+  - pattern: raspi
+    options:
+      Hostname: 100.69.216.105
+      User: winpi
+      IdentityFile: ~/.ssh/raspi_key
+      Port: 22
+  - pattern: nimbus
+    options:
+      Hostname: nimbus.frdm.info
+      User: s4113053104
+      IdentityFile: ~/.ssh/nimbus
+      Port: 22919
+  - pattern: "235"
+    options:
+      Hostname: 100.74.82.107
+      User: gay
+      IdentityFile: ~/.ssh/235_server
+      Port: 22
+  - pattern: raspi3
+    options:
+      Hostname: 192.168.1.118
+      User: pi
+      IdentityFile: ~/.ssh/raspi3
+      Port: 22
+  - pattern: mcserver
+    options:
+      Hostname: 139.99.62.84
+      User: windson
+      IdentityFile: ~/.ssh/iach_server
+      Port: 20022

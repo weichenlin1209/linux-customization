@@ -1,0 +1,9 @@
+# 由 ansible-workstation 管理 — 主機清單在 vars/main.yml(ssh_hosts);手改會被覆寫
+{% for host in ssh_hosts %}
+Host {{ host.pattern }}
+{% for key, value in host.options.items() %}  {{ key }} {{ value }}
+{% endfor %}
+{% endfor %}
+Host *
+  AddKeysToAgent yes
+  IdentityFile {{ ssh_default_identity }}

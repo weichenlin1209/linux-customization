@@ -1,0 +1,11 @@
+# ===== 機密:永不入庫 =====
+vars/vault.yml
+files/secrets/
+*.kdbx
+*.kdbx.*
+
+# ===== Ansible =====
+*.retry
+
+# ===== 編輯器暫存 =====
+*.swp

@@ -1,0 +1,127 @@
+---
+# ansible-workstation — Kubuntu 26.04(resolute)工作站環境重建
+# 執行:ansible-playbook playbook.yml -K
+# 預覽:ansible-playbook --check --diff playbook.yml -K
+- name: 重建 Kubuntu 26.04(resolute)工作站環境
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  become: false   # 僅個別 task 以 become: true 提升
+
+  vars_files:
+    - vars/main.yml
+
+  pre_tasks:
+    - name: "前置 | 驗證:Ubuntu(Debian 家族)"
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['os_family'] == 'Debian'
+          - ansible_facts['distribution'] == 'Ubuntu'
+        fail_msg: 本 playbook 僅支援 Ubuntu(目標:Kubuntu 26.04)。
+      tags: [always]
+
+    - name: "前置 | 驗證:發行版在支援清單內"
+      ansible.builtin.assert:
+        that: ansible_distribution_release in supported_releases
+        fail_msg: >-
+          發行版 {{ ansible_distribution_release }} 不在支援清單 {{ supported_releases }}。
+          本 playbook 以 Kubuntu 26.04(resolute)調校,套件名與 repo suite 未對其他版本驗證。
+      tags: [always]
+
+    - name: "前置 | 驗證:非 root 執行"
+      ansible.builtin.assert:
+        that: ansible_user_id != 'root'
+        fail_msg: 請以一般使用者執行(root 會破壞使用者層任務的路徑與權限語意)。
+      tags: [always]
+
+    - name: "前置 | 驗證:target_user 與執行者一致"
+      ansible.builtin.assert:
+        that: target_user == ansible_user_id
+        fail_msg: 請以 target_user({{ target_user }})本人身分執行。
+      tags: [always]
+
+    - name: "前置 | 早期觸發 sudo 密碼提示(失敗即止,避免半途卡住)"
+      ansible.builtin.command: /bin/true
+      become: true
+      changed_when: false
+      tags: [always]
+
+    - name: "前置 | 偵測 vars/vault.yml"
+      ansible.builtin.stat:
+        path: "{{ playbook_dir }}/vars/vault.yml"
+      register: vault_file
+      tags: [always]
+
+    - name: "前置 | 載入 vault 變數(存在時;no_log)"
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/vars/vault.yml"
+        name: vault
+      when: vault_file.stat.exists
+      no_log: true
+      tags: [always]
+
+  tasks:
+    - name: 模組 apt — APT 上游來源與基礎套件
+      ansible.builtin.include_tasks: tasks/apt.yml
+      tags: [apt]
+
+    - name: 模組 ime — Fcitx5 + McBopomofo 輸入法
+      ansible.builtin.include_tasks: tasks/ime.yml
+      tags: [ime]
+
+    - name: 模組 dev — LazyVim 設定與自訂腳本
+      ansible.builtin.include_tasks: tasks/dev.yml
+      tags: [dev]
+
+    - name: 模組 appimage — LocalSend / Beeper
+      ansible.builtin.include_tasks: tasks/appimage.yml
+      tags: [appimage]
+
+    - name: 模組 desktop — SDDM / Dolphin 終端機 / keyd
+      ansible.builtin.include_tasks: tasks/desktop.yml
+      tags: [desktop]
+
+    - name: 模組 extra — 工具鏈、字型、群組、Docker、Node
+      ansible.builtin.include_tasks: tasks/extra.yml
+      tags: [extra]
+
+    - name: 模組 opencode — 安裝與設定移植
+      ansible.builtin.include_tasks: tasks/opencode.yml
+      tags: [opencode]
+
+    - name: 模組 secrets — SSH 框架與搬移指引
+      ansible.builtin.include_tasks: tasks/secrets.yml
+      tags: [secrets]
+
+  handlers:
+    - name: "handlers | 更新 APT 套件快取"
+      ansible.builtin.apt:
+        update_cache: true
+      become: true
+
+    - name: "handlers | 重新載入 keyd"
+      ansible.builtin.systemd:
+        name: keyd
+        state: restarted
+      become: true
+
+    - name: "handlers | 重建字型快取(fc-cache)"
+      ansible.builtin.command: fc-cache -f
+      changed_when: false
+
+    - name: "handlers | 更新 desktop 資料庫"
+      ansible.builtin.command: "update-desktop-database {{ target_home }}/.local/share/applications"
+      changed_when: false
+
+    - name: "handlers | 重新啟動 SDDM(閘控)"
+      ansible.builtin.systemd:
+        name: sddm
+        state: restarted
+      become: true
+      when: sddm_allow_restart | bool
+
+    - name: "handlers | SDDM 提示(未自動重啟)"
+      ansible.builtin.debug:
+        msg: >-
+          SDDM drop-in 已部署,登出後生效。欲改為自動重啟,設 sddm_allow_restart: true(風險:中斷圖形階段)。
+      when: not (sddm_allow_restart | bool)

@@ -1,0 +1,185 @@
+---
+# 模組:apt — APT 上游來源與基礎套件(tags: apt)
+# 相依:無(根基模組;所有第三方 repo 含 PPA 於此統一設定)
+
+- name: "apt | 更新 Ubuntu 官方庫快取(一小時快取有效)"
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  become: true
+
+- name: "apt | 安裝基礎工具"
+  ansible.builtin.apt:
+    name: "{{ base_packages }}"
+    state: present
+  become: true
+
+- name: "apt | 確保 /etc/apt/keyrings 存在"
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+  become: true
+
+- name: "apt | 下載第三方 repo 金鑰 → /etc/apt/keyrings/"
+  ansible.builtin.get_url:
+    url: "{{ item.key_url }}"
+    dest: "/etc/apt/keyrings/{{ item.name }}.{{ item.key_ext }}"
+    mode: "0644"
+  loop: "{{ apt_repositories }}"
+  loop_control:
+    label: "{{ item.name }}"
+  become: true
+
+- name: "apt | 設定 deb822 repositories(/etc/apt/sources.list.d/*.sources)"
+  ansible.builtin.deb822_repository:
+    name: "{{ item.name }}"
+    types: deb
+    uris: "{{ item.uris }}"
+    suites: "{{ item.suites }}"
+    components: "{{ item.components }}"
+    signed_by: "/etc/apt/keyrings/{{ item.name }}.{{ item.key_ext }}"
+    state: present
+    enabled: true
+  loop: "{{ apt_repositories }}"
+  loop_control:
+    label: "{{ item.name }}"
+  become: true
+  notify: "handlers | 更新 APT 套件快取"
+
+- name: "apt | 立即刷新快取(執行 pending handler)"
+  ansible.builtin.meta: flush_handlers
+
+- name: "apt | 安裝上游管理套件(Vivaldi / Signal / Tailscale / Syncthing / KeePassXC)"
+  ansible.builtin.apt:
+    name: "{{ apt_managed_packages }}"
+    state: present
+  become: true
+
+- name: "apt | 安裝 OpenJDK {{ java_major_version }}(LTS,版本釘選)"
+  ansible.builtin.apt:
+    name: "openjdk-{{ java_major_version }}-jdk"
+    state: present
+  become: true
+
+- name: "apt | 部署 JAVA_HOME(/etc/profile.d,登入生效)"
+  ansible.builtin.template:
+    src: java.sh.j2
+    dest: /etc/profile.d/99-java.sh
+    mode: "0644"
+  become: true
+
+# ---------- Neovim:官方 tarball → /opt(版本釘選、symlink 原子切換)----------
+- name: "nvim | 讀取已部署版本標記"
+  ansible.builtin.command: cat /opt/.nvim-ansible-version
+  register: nvim_marker
+  changed_when: false
+  failed_when: false
+  when: nvim_install_method == 'tarball'
+
+- name: "nvim | 判斷是否需要(重新)部署"
+  ansible.builtin.set_fact:
+    nvim_needs_install: "{{ nvim_marker.rc != 0 or nvim_marker.stdout != nvim_version }}"
+  when: nvim_install_method == 'tarball'
+
+- name: "nvim | 下載官方 release tarball(sha256 驗證)"
+  ansible.builtin.get_url:
+    url: "https://github.com/neovim/neovim/releases/download/v{{ nvim_version }}/nvim-linux-x86_64.tar.gz"
+    dest: "/opt/nvim-{{ nvim_version }}.tar.gz"
+    checksum: "{{ nvim_checksum }}"
+    mode: "0644"
+  become: true
+  when: nvim_install_method == 'tarball'
+
+- name: "nvim | 移除舊版目錄(升級路徑)"
+  ansible.builtin.file:
+    path: /opt/nvim-linux-x86_64
+    state: absent
+  become: true
+  when:
+    - nvim_install_method == 'tarball'
+    - nvim_needs_install | bool
+
+- name: "nvim | 解開 tarball 至 /opt"
+  ansible.builtin.unarchive:
+    src: "/opt/nvim-{{ nvim_version }}.tar.gz"
+    dest: /opt
+    remote_src: true
+    creates: /opt/nvim-linux-x86_64
+  become: true
+  when: nvim_install_method == 'tarball'
+
+- name: "nvim | 寫入版本標記"
+  ansible.builtin.copy:
+    content: "{{ nvim_version }}"
+    dest: /opt/.nvim-ansible-version
+    mode: "0644"
+  become: true
+  when:
+    - nvim_install_method == 'tarball'
+    - nvim_needs_install | bool
+
+- name: "nvim | symlink /usr/local/bin/nvim"
+  ansible.builtin.file:
+    src: /opt/nvim-linux-x86_64/bin/nvim
+    dest: /usr/local/bin/nvim
+    state: link
+    force: true
+  become: true
+  when: nvim_install_method == 'tarball'
+
+- name: "nvim | 搜尋殘留 tarball"
+  ansible.builtin.find:
+    paths: /opt
+    patterns: "nvim-*.tar.gz"
+    file_type: file
+  register: nvim_tarballs
+  when: nvim_install_method == 'tarball'
+
+- name: "nvim | 清理非當前版本 tarball"
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  become: true
+  loop: "{{ nvim_tarballs.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  when:
+    - nvim_install_method == 'tarball'
+    - item.path != "/opt/nvim-{{ nvim_version }}.tar.gz"
+
+- name: "nvim |(替代路徑)以 apt 安裝"
+  ansible.builtin.apt:
+    name: neovim
+    state: present
+  become: true
+  when: nvim_install_method == 'apt'
+
+# ---------- Tailscale ----------
+- name: "tailscale | 啟用並啟動 tailscaled"
+  ansible.builtin.systemd:
+    name: tailscaled
+    enabled: true
+    state: started
+  become: true
+
+- name: "tailscale | 登入提示(驗證刻意留給使用者)"
+  ansible.builtin.debug:
+    msg: |
+      tailscaled 已啟用。登入(瀏覽器驗證)請手動執行:
+        sudo tailscale up
+      僅取得登入 URL:
+        sudo tailscale login
+      驗證狀態:
+        sudo tailscale status
+
+# ---------- Syncthing(使用者層服務)----------
+- name: "syncthing | 啟用使用者層服務"
+  ansible.builtin.systemd:
+    name: syncthing.service
+    scope: user
+    enabled: true
+    state: started
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_user_uid }}"
+  # SSH / 非圖形 session 執行時靠 XDG_RUNTIME_DIR;建議於桌面 session 內跑本 play

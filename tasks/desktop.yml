@@ -1,0 +1,72 @@
+---
+# 模組:desktop — SDDM / Dolphin 終端機 / keyd(tags: desktop)
+
+# ---------- SDDM:僅寫 drop-in,不覆寫主檔 ----------
+- name: "desktop | 確保 /etc/sddm.conf.d 存在"
+  ansible.builtin.file:
+    path: /etc/sddm.conf.d
+    state: directory
+    mode: "0755"
+  become: true
+
+- name: "desktop | 部署 SDDM drop-in(50-ansible.conf)"
+  ansible.builtin.template:
+    src: sddm_50-ansible.conf.j2
+    dest: /etc/sddm.conf.d/50-ansible.conf
+    mode: "0644"
+  become: true
+  notify:
+    - "handlers | 重新啟動 SDDM(閘控)"
+    - "handlers | SDDM 提示(未自動重啟)"
+  when: sddm_manage | bool
+
+# ---------- Dolphin / KDE 預設終端機 ----------
+# 正確位置是 kdeglobals [General](dolphinrc 不持有此鍵;
+# 佐證:KDE 原始碼 dolphinmainwindow.cpp 讀 kdeglobals General/TerminalService)
+- name: "desktop | 讀取 kdeglobals 現值 TerminalApplication"
+  ansible.builtin.command: kreadconfig6 --file kdeglobals --group General --key TerminalApplication
+  register: term_app
+  changed_when: false
+  failed_when: false
+
+- name: "desktop | 設定 TerminalApplication(kwriteconfig6,鍵級冪等)"
+  ansible.builtin.command: >-
+    kwriteconfig6 --notify --file kdeglobals --group General --key TerminalApplication {{ terminal_application }}
+  when: term_app.stdout != terminal_application
+
+- name: "desktop | 讀取 kdeglobals 現值 TerminalService"
+  ansible.builtin.command: kreadconfig6 --file kdeglobals --group General --key TerminalService
+  register: term_svc
+  changed_when: false
+  failed_when: false
+
+- name: "desktop | 設定 TerminalService"
+  ansible.builtin.command: >-
+    kwriteconfig6 --notify --file kdeglobals --group General --key TerminalService {{ terminal_service }}
+  when: term_svc.stdout != terminal_service
+
+- name: "desktop | Dolphin 終端機提示"
+  ansible.builtin.debug:
+    msg: |
+      已寫入 kdeglobals [General]:TerminalApplication={{ terminal_application }} /
+      TerminalService={{ terminal_service }}。重新啟動 Dolphin 後,Shift+F4「開啟終端機」生效。
+      注意:F4 內嵌終端機(konsolepart)不受此設定影響。
+
+# ---------- keyd(選用/預留)----------
+- name: "desktop | 確保 /etc/keyd 存在"
+  ansible.builtin.file:
+    path: /etc/keyd
+    state: directory
+    mode: "0755"
+  become: true
+  when: keyd_manage | bool
+
+- name: "desktop | 部署 keyd 設定(/etc/keyd/default.conf)"
+  ansible.builtin.template:
+    src: keyd.conf.j2
+    dest: /etc/keyd/default.conf
+    mode: "0644"
+  become: true
+  notify: "handlers | 重新載入 keyd"
+  when: keyd_manage | bool
+  # 建議部署後手動驗證:sudo keyd check;緊急停止 = 同按 Backspace+Escape+Enter

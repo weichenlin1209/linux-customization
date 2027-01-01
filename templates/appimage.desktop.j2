@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name={{ item.desktop_name | default(item.name | capitalize) }}
+Comment={{ item.description }}
+Exec={{ target_home }}/Applications/{{ item.filename }}
+Icon={{ item.icon | default(item.name) }}
+Terminal=false
+Categories={{ item.categories | default('Utility;') }}
+StartupNotify=true

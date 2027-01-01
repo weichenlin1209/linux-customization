@@ -1,0 +1,13 @@
+# 由 ansible-workstation 管理 — 客製化請改 vars/main.yml(git_* 變數),勿手改本機檔
+[user]
+	name = {{ git_user_name }}
+	email = {{ git_user_email }}
+[pull]
+	rebase = {{ 'true' if git_pull_rebase | bool else 'false' }}
+[core]
+	editor = nvim
+[init]
+	defaultBranch = main
+[alias]
+{% for key, value in git_aliases.items() %}	{{ key }} = {{ value }}
+{% endfor %}

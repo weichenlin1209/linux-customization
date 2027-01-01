@@ -1,0 +1,99 @@
+---
+# 模組:ime — Fcitx5 + McBopomofo(tags: ime)
+# 相依:apt(mcbopomofo PPA 已由 apt 模組加入)
+
+- name: "ime | 安裝 fcitx5 與前端/設定套件"
+  ansible.builtin.apt:
+    name: "{{ fcitx5_packages }}"
+    state: present
+  become: true
+
+- name: "ime | 安裝小麥注音 fcitx5-mcbopomofo(PPA)"
+  ansible.builtin.apt:
+    name: fcitx5-mcbopomofo
+    state: present
+  become: true
+
+# KWin 必須以虛擬鍵盤身分拉起 fcitx5(Wayland text-input 通道);
+# InputMethod 須指向 fcitx5-wayland-launcher.desktop,不可寫 org.fcitx.Fcitx5.desktop 或 D-Bus 名。
+- name: "ime | 讀取 kwinrc 目前 InputMethod"
+  ansible.builtin.command: kreadconfig6 --file kwinrc --group Wayland --key InputMethod
+  register: kwin_im
+  changed_when: false
+  failed_when: false
+
+- name: "ime | 設定 KWin InputMethod = fcitx5-wayland-launcher"
+  ansible.builtin.command: >-
+    kwriteconfig6 --notify --file kwinrc --group Wayland --key InputMethod {{ fcitx5_wayland_launcher }}
+  when: kwin_im.stdout != fcitx5_wayland_launcher
+
+- name: "ime | 讀取 kwinrc 目前 VirtualKeyboardEnabled"
+  ansible.builtin.command: kreadconfig6 --file kwinrc --group Wayland --key VirtualKeyboardEnabled
+  register: kwin_vkb
+  changed_when: false
+  failed_when: false
+
+- name: "ime | 啟用 KWin 虛擬鍵盤開關"
+  ansible.builtin.command: >-
+    kwriteconfig6 --notify --file kwinrc --group Wayland --key VirtualKeyboardEnabled true
+  when: kwin_vkb.stdout != 'true'
+
+# im-config 與 KWin 不可同時拉起 fcitx5(雙重啟動會破壞 KWin 原生輸入通道)
+- name: "ime | 讀取 ~/.xinputrc 現值"
+  ansible.builtin.command: "cat {{ target_home }}/.xinputrc"
+  register: xinputrc
+  changed_when: false
+  failed_when: false
+
+- name: "ime | 停用 im-config 啟動(im-config -n none)"
+  ansible.builtin.command: im-config -n none
+  when: xinputrc.rc != 0 or 'run_im none' not in xinputrc.stdout
+
+- name: "ime | /etc/environment:XMODIFIERS(XWayland 應用)"
+  ansible.builtin.lineinfile:
+    path: /etc/environment
+    regexp: '^XMODIFIERS='
+    line: XMODIFIERS=@im=fcitx
+    state: present
+  become: true
+
+- name: "ime |(選用)GTK_IM_MODULE —— 預設不設,與 KWin text-input 衝突"
+  ansible.builtin.lineinfile:
+    path: /etc/environment
+    regexp: '^GTK_IM_MODULE='
+    line: GTK_IM_MODULE=fcitx
+    state: present
+  become: true
+  when: ime_set_gtk_im_module | bool
+
+- name: "ime |(選用)QT_IM_MODULE —— 預設不設"
+  ansible.builtin.lineinfile:
+    path: /etc/environment
+    regexp: '^QT_IM_MODULE='
+    line: QT_IM_MODULE=fcitx
+    state: present
+  become: true
+  when: ime_set_qt_im_module | bool
+
+- name: "ime | 偵測 fcitx5 profile 是否已存在"
+  ansible.builtin.stat:
+    path: "{{ target_home }}/.config/fcitx5/profile"
+  register: fcitx5_profile
+
+- name: "ime | 部署 fcitx5 profile(僅初次;不覆寫執行期狀態)"
+  ansible.builtin.template:
+    src: fcitx5_profile.j2
+    dest: "{{ target_home }}/.config/fcitx5/profile"
+    mode: "0644"
+  when:
+    - ime_manage_profile | bool
+    - not fcitx5_profile.stat.exists
+
+- name: "ime | 完成提示"
+  ansible.builtin.debug:
+    msg: |
+      請「登出再登入」讓 KWin 以虛擬鍵盤通道拉起 fcitx5。驗證:
+        journalctl --user -b | grep 'native input method protocol'
+        # 期望:Using Wayland native input method protocol: 1
+      切換輸入:Ctrl+Space(小麥注音)。Chromium / Electron 系應用候選窗應正常出現。
+      注意:KWin 拉起的 fcitx5 勿用系統匣「重新啟動」選項(來自 KWin 的 socket 無法重用)。

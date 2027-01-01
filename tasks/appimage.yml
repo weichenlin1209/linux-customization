@@ -1,0 +1,32 @@
+---
+# 模組:appimage — LocalSend / Beeper(tags: appimage)
+# 相依:apt(libfuse2t64、desktop-file-utils 皆在 base_packages)
+
+- name: "appimage | 建立應用目錄"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ target_home }}/Applications"
+    - "{{ target_home }}/.local/share/applications"
+
+- name: "appimage | 下載 AppImage(版本釘選;有雜湊則驗證)"
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    dest: "{{ target_home }}/Applications/{{ item.filename }}"
+    mode: "0755"
+    checksum: "{{ item.checksum | default(omit) }}"
+  loop: "{{ appimages }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: "appimage | 產生 .desktop 項目(KDE 啟動器可搜尋執行)"
+  ansible.builtin.template:
+    src: appimage.desktop.j2
+    dest: "{{ target_home }}/.local/share/applications/{{ item.name }}.desktop"
+    mode: "0644"
+  loop: "{{ appimages }}"
+  loop_control:
+    label: "{{ item.name }}"
+  notify: "handlers | 更新 desktop 資料庫"

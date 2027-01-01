@@ -1,0 +1,72 @@
+---
+# 模組:dev — LazyVim 設定與自訂腳本(tags: dev)
+# 相依:apt(wl-clipboard、rsync)
+
+- name: "dev | 確保 wl-clipboard 與 rsync"
+  ansible.builtin.apt:
+    name:
+      - wl-clipboard
+      - rsync
+    state: present
+  become: true
+
+- name: "dev | 偵測 ~/.config/nvim 現況"
+  ansible.builtin.stat:
+    path: "{{ target_home }}/.config/nvim"
+  register: nvim_config_dir
+
+- name: "dev | 偵測 ansible 部署標記"
+  ansible.builtin.stat:
+    path: "{{ target_home }}/.config/nvim/.ansible-deployed"
+  register: nvim_deploy_marker
+
+- name: "dev | 偵測部署來源(files/nvim)"
+  ansible.builtin.stat:
+    path: "{{ lazyvim_local_src }}"
+  register: lazyvim_src
+
+- name: "dev | 備份既有非本 play 部署之設定(時間戳)"
+  ansible.builtin.command: "mv {{ target_home }}/.config/nvim {{ target_home }}/.config/nvim.bak.{{ ansible_date_time.epoch }}"
+  when:
+    - nvim_config_dir.stat.exists
+    - not nvim_deploy_marker.stat.exists
+    - lazyvim_src.stat.exists
+
+- name: "dev | 部署 LazyVim 設定(本機來源同步)"
+  ansible.builtin.synchronize:
+    src: "{{ lazyvim_local_src }}/"
+    dest: "{{ target_home }}/.config/nvim/"
+    rsync_opts:
+      - "--exclude=.gitkeep"
+  when: lazyvim_src.stat.exists
+
+- name: "dev | 寫入部署標記(冪等錨點)"
+  ansible.builtin.copy:
+    content: ""
+    dest: "{{ target_home }}/.config/nvim/.ansible-deployed"
+    mode: "0644"
+  when: lazyvim_src.stat.exists
+
+- name: "dev | 來源缺席提示"
+  ansible.builtin.debug:
+    msg: >-
+      lazyvim_local_src({{ lazyvim_local_src }})不存在,跳過部署。
+      請先 rsync -a --exclude='.netrwhist' ~/.config/nvim/ <repo>/files/nvim/ 後重跑 --tags dev。
+  when: not lazyvim_src.stat.exists
+
+- name: "dev | 盤點自訂腳本(files/scripts)"
+  ansible.builtin.find:
+    paths: "{{ custom_scripts_src }}"
+    file_type: file
+    patterns: "*"
+  register: custom_scripts
+
+- name: "dev | 部署自訂腳本 → /usr/local/bin(0755)"
+  ansible.builtin.copy:
+    src: "{{ item.path }}"
+    dest: "/usr/local/bin/{{ item.name }}"
+    mode: "0755"
+  loop: "{{ custom_scripts.files }}"
+  loop_control:
+    label: "{{ item.name }}"
+  become: true

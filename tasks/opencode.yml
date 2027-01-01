@@ -1,0 +1,90 @@
+---
+# 模組:opencode — 安裝與設定移植(tags: opencode)
+# 相依:extra(Node.js/npm);apt(jq 於 base_packages)
+# 移植範圍:AGENTS.md / skills / commands / agents / cli.json / opencode.json / package*.json
+# 刻意排除:opencode.jsonc(空殼)、node_modules(npm ci 重建)、service.json、
+#           session/auth(~/.local/share/opencode,屬狀態非設定)
+
+- name: "opencode | 讀取 npm prefix 現值"
+  ansible.builtin.command: npm config get prefix
+  register: npm_prefix
+  changed_when: false
+  failed_when: false
+
+- name: "opencode | 設定 npm prefix → ~/.local(使用者層安裝)"
+  ansible.builtin.command: "npm config set prefix {{ target_home }}/.local"
+  when: npm_prefix.stdout != target_home ~ '/.local'
+
+- name: "opencode | 讀取已安裝版本"
+  ansible.builtin.command: opencode --version
+  register: opencode_installed
+  changed_when: false
+  failed_when: false
+
+- name: "opencode | 安裝 @opencode/cli(版本釘選)"
+  ansible.builtin.command: npm install -g @opencode/cli@{{ opencode_version }}
+  when: opencode_installed.rc != 0 or opencode_version not in opencode_installed.stdout
+
+- name: "opencode | 偵測設定檔來源(files/opencode)"
+  ansible.builtin.stat:
+    path: "{{ playbook_dir }}/files/opencode"
+  register: opencode_src
+
+- name: "opencode | 確保 ~/.config/opencode 存在"
+  ansible.builtin.file:
+    path: "{{ target_home }}/.config/opencode"
+    state: directory
+    mode: "0755"
+
+- name: "opencode | 同步設定(AGENTS.md / skills / commands / agents / cli.json / opencode.json / package*.json)"
+  ansible.builtin.synchronize:
+    src: "{{ playbook_dir }}/files/opencode/"
+    dest: "{{ target_home }}/.config/opencode/"
+    rsync_opts:
+      - "--exclude=.gitkeep"
+  when: opencode_src.stat.exists
+
+- name: "opencode | 來源缺席提示"
+  ansible.builtin.debug:
+    msg: >-
+      files/opencode 缺席,僅安裝執行檔。請先 rsync 既有設定(見 README「預填」節)後重跑 --tags opencode。
+  when: not opencode_src.stat.exists
+
+- name: "opencode | 讀取 opencode.json(provider 欄位偵測)"
+  ansible.builtin.command: "cat {{ target_home }}/.config/opencode/opencode.json"
+  register: opencode_json
+  changed_when: false
+  failed_when: false
+
+- name: "opencode |(選用)機械式現代化 provider → providers"
+  ansible.builtin.shell: |
+    set -o pipefail
+    tmp=$(mktemp)
+    jq 'if has("provider") then . + {providers: .provider} | del(.provider) else . end' \
+      "{{ target_home }}/.config/opencode/opencode.json" > "$tmp" && \
+    mv "$tmp" "{{ target_home }}/.config/opencode/opencode.json"
+  when:
+    - opencode_modernize_provider | bool
+    - opencode_json.rc == 0
+    - opencode_json.stdout is search('"provider"')
+  # 依官方遷移文件:V1 欄位持續受支援(V2 in-memory 正規化),現代化非必要;
+  # 建議路徑是在 opencode 內請其遷移。本開關僅做最小鍵改名,預設關閉。
+
+- name: "opencode | 偵測 plugin 依賴是否已建"
+  ansible.builtin.stat:
+    path: "{{ target_home }}/.config/opencode/node_modules/@opencode-ai/plugin"
+  register: oc_plugin_modules
+
+- name: "opencode | 重建 plugin 依賴(npm ci,依 package-lock.json)"
+  ansible.builtin.command: "npm ci --prefix {{ target_home }}/.config/opencode"
+  when: not oc_plugin_modules.stat.exists
+
+- name: "opencode | 認證與後續提示"
+  ansible.builtin.debug:
+    msg: |
+      opencode {{ opencode_version }} 就緒。認證不移植(session/auth 位於 ~/.local/share/opencode,刻意排除):
+        opencode auth login
+      提醒:
+      - provider 設定含 Ollama(127.0.0.1:11434);新機需另行安裝 Ollama(未納入本 play)。
+      - 設定檔即時監看,變更後免重啟;V1 相容欄位由 V2 in-memory 正規化。
+      - /btw(commands/btw.md + agents/btw.md)已隨設定同步。

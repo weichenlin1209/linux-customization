@@ -1,0 +1,11 @@
+# 由 ansible-workstation 管理 — /etc/keyd/default.conf
+# 文件:https://github.com/rvaiya/keyd(man keyd.scdoc)
+# 緊急停止(設定鎖死鍵盤時):同時按住 Backspace + Escape + Enter
+# 驗證:sudo keyd check;修改後 handler 自動 restart keyd
+[ids]
+*
+
+[main]
+# 範例:Caps Lock 短按 = Escape、長按 = Ctrl
+# capslock = overload(control, esc)
+{{ keyd_extra }}

@@ -1,0 +1,143 @@
+---
+# 模組:extra — 工具鏈、字型、群組、Docker、Node(tags: extra)
+# 相依:apt(docker / nodesource repo 已由 apt 模組加入)
+
+- name: "extra | target_user 加入硬體/容器群組(append)"
+  ansible.builtin.user:
+    name: "{{ target_user }}"
+    groups: "{{ extra_groups }}"
+    append: true
+  become: true
+  # 提醒:docker 群組等同 root 權限(個人桌機可接受;伺服器環境勿用)
+
+- name: "extra | 安裝 Node.js(來源:{{ node_install_method }})"
+  ansible.builtin.apt:
+    name: nodejs
+    state: present
+  become: true
+  when: node_install_method in ['nodesource', 'apt']
+
+- name: "extra | LazyVim CLI 依賴"
+  ansible.builtin.apt:
+    name: "{{ lazyvim_cli_packages }}"
+    state: present
+  become: true
+
+- name: "extra | 安裝 Docker 引擎與外掛"
+  ansible.builtin.apt:
+    name: "{{ docker_packages }}"
+    state: present
+  become: true
+
+- name: "extra | 啟用 Docker 服務"
+  ansible.builtin.systemd:
+    name: docker
+    enabled: true
+    state: started
+  become: true
+
+# ---------- 工具目錄 ----------
+- name: "extra | 建立工具與字型目錄"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ target_home }}/.local/bin"
+    - "{{ target_home }}/.local/lib/ansible-staging"
+    - "{{ target_home }}/.local/share/fonts"
+
+# ---------- uv(Astral,Python 工具鏈)----------
+- name: "extra | 下載 uv tarball(sha256 驗證)"
+  ansible.builtin.get_url:
+    url: "https://github.com/astral-sh/uv/releases/download/{{ uv_version }}/uv-x86_64-unknown-linux-gnu.tar.gz"
+    dest: "{{ target_home }}/.local/lib/ansible-staging/uv-{{ uv_version }}.tar.gz"
+    checksum: "{{ uv_checksum }}"
+    mode: "0644"
+
+- name: "extra | 解開 uv tarball(版本隔離目錄)"
+  ansible.builtin.unarchive:
+    src: "{{ target_home }}/.local/lib/ansible-staging/uv-{{ uv_version }}.tar.gz"
+    dest: "{{ target_home }}/.local/lib/ansible-staging/uv-{{ uv_version }}/"
+    remote_src: true
+    creates: "{{ target_home }}/.local/lib/ansible-staging/uv-{{ uv_version }}/uv-x86_64-unknown-linux-gnu/uv"
+
+- name: "extra | 安裝 uv / uvx → ~/.local/bin"
+  ansible.builtin.copy:
+    src: "{{ target_home }}/.local/lib/ansible-staging/uv-{{ uv_version }}/uv-x86_64-unknown-linux-gnu/{{ item }}"
+    dest: "{{ target_home }}/.local/bin/{{ item }}"
+    mode: "0755"
+    remote_src: true
+  loop:
+    - uv
+    - uvx
+
+# ---------- pnpm(12 為 stable line,原生執行檔,不需 Node)----------
+- name: "extra | 下載 pnpm tarball(sha256 驗證)"
+  ansible.builtin.get_url:
+    url: "https://github.com/pnpm/pnpm/releases/download/v{{ pnpm_version }}/pnpm-linux-x64.tar.gz"
+    dest: "{{ target_home }}/.local/lib/ansible-staging/pnpm-{{ pnpm_version }}.tar.gz"
+    checksum: "{{ pnpm_checksum }}"
+    mode: "0644"
+
+- name: "extra | 解開 pnpm tarball(版本隔離目錄)"
+  ansible.builtin.unarchive:
+    src: "{{ target_home }}/.local/lib/ansible-staging/pnpm-{{ pnpm_version }}.tar.gz"
+    dest: "{{ target_home }}/.local/lib/ansible-staging/pnpm-{{ pnpm_version }}/"
+    remote_src: true
+    creates: "{{ target_home }}/.local/lib/ansible-staging/pnpm-{{ pnpm_version }}"
+
+- name: "extra | 盤點解開後的 pnpm 執行檔"
+  ansible.builtin.find:
+    paths: "{{ target_home }}/.local/lib/ansible-staging/pnpm-{{ pnpm_version }}"
+    patterns: pnpm
+    file_type: file
+  register: pnpm_found
+
+- name: "extra | 安裝 pnpm → ~/.local/bin"
+  ansible.builtin.copy:
+    src: "{{ pnpm_found.files[0].path }}"
+    dest: "{{ target_home }}/.local/bin/pnpm"
+    mode: "0755"
+    remote_src: true
+  when: pnpm_found.files | length > 0
+
+# ---------- Nerd Font ----------
+- name: "extra | 下載 Nerd Font({{ nerd_font_family }} v{{ nerd_font_version }})"
+  ansible.builtin.get_url:
+    url: "https://github.com/ryanoasis/nerd-fonts/releases/download/v{{ nerd_font_version }}/{{ nerd_font_family }}.zip"
+    dest: "{{ target_home }}/.local/lib/ansible-staging/{{ nerd_font_family }}-{{ nerd_font_version }}.zip"
+    checksum: "{{ nerd_font_checksum }}"
+    mode: "0644"
+
+- name: "extra | 解壓字型 → ~/.local/share/fonts/{{ nerd_font_family }}/"
+  ansible.builtin.unarchive:
+    src: "{{ target_home }}/.local/lib/ansible-staging/{{ nerd_font_family }}-{{ nerd_font_version }}.zip"
+    dest: "{{ target_home }}/.local/share/fonts/{{ nerd_font_family }}"
+    remote_src: true
+    creates: "{{ target_home }}/.local/share/fonts/{{ nerd_font_family }}"
+    exclude:
+      - README.md
+      - LICENSE
+      - "*.txt"
+  notify: "handlers | 重建字型快取(fc-cache)"
+
+# ---------- PATH(~/.local/bin)----------
+- name: "extra | ~/.local/bin 加入 PATH(.bashrc 標記區塊)"
+  ansible.builtin.blockinfile:
+    path: "{{ target_home }}/.bashrc"
+    marker: "# {mark} ANSIBLE: local bin PATH"
+    block: |
+      if [ -d "$HOME/.local/bin" ]; then
+        export PATH="$HOME/.local/bin:$PATH"
+      fi
+    state: present
+    mode: "0644"
+  # Ubuntu 預設 ~/.profile 已有相同邏輯;此區塊為 bashrc-only session 的保險
+
+# ---------- ~/.gitconfig ----------
+- name: "extra | 部署 ~/.gitconfig"
+  ansible.builtin.template:
+    src: gitconfig.j2
+    dest: "{{ target_home }}/.gitconfig"
+    mode: "0644"
