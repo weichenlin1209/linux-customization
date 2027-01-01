@@ -78,17 +78,20 @@ apt_repositories:
     uris: https://ppa.launchpadcontent.net/phoerious/keepassxc/ubuntu
     suites: "{{ ansible_distribution_release }}"
     components: main
-    key_url: "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x{{ ppa_keepassxc_fingerprint }}"
+    key_file: "apt-keys/keepassxc-ppa.asc"   # 金鑰隨 repo 提交(keyserver 不支援 HEAD,--check 會 405)
     key_ext: asc
 
   - name: mcbopomofo-ppa      # 小麥注音(第三方 PPA;Ubuntu 官方庫未收錄)
     uris: https://ppa.launchpadcontent.net/alvin99/fcitx5-mcbopomofo/ubuntu
     suites: "{{ ansible_distribution_release }}"
     components: main
-    key_url: "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x{{ ppa_mcbopomofo_fingerprint }}"
+    key_file: "apt-keys/mcbopomofo-ppa.asc"  # 同上:隨 repo 提交
     key_ext: asc
 
-# PPA 簽署金鑰指紋(釘選,防 trust-on-first-use)
+# PPA 簽署金鑰:以檔案隨 repo 提交(files/apt-keys/*.asc),提交前已對下列指紋以 gpg 驗證
+# (防 trust-on-first-use)。金鑰輪替(罕見)時重新取得、驗證、替換、提交:
+#   curl -fsSL 'https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x<指紋>' -o files/apt-keys/<name>.asc
+#   gpg --show-keys --with-colons files/apt-keys/<name>.asc   # 輸出 fpr 需與指紋相符
 ppa_keepassxc_fingerprint: "D89C66D0E31FEA2874EBD20561922AB60068FCD6"
 ppa_mcbopomofo_fingerprint: "4622FC3BE9EAB7C7D2769366FBD2AA5776102305"
 
