@@ -2,6 +2,7 @@
 # ansible-workstation — Kubuntu 26.04(resolute)工作站環境重建
 # 執行:ansible-playbook playbook.yml -K
 # 預覽:ansible-playbook --check --diff playbook.yml -K
+# 驗證:tests/verify.sh(唯讀功能檢查)| tests/idempotency.sh(冪等二跑斷言)
 - name: 重建 Kubuntu 26.04(resolute)工作站環境
   hosts: localhost
   connection: local
