@@ -2,14 +2,6 @@
 # 模組:extra — 工具鏈、字型、群組、Docker、Node(tags: extra)
 # 相依:apt(docker / nodesource repo 已由 apt 模組加入)
 
-- name: "extra | target_user 加入硬體/容器群組(append)"
-  ansible.builtin.user:
-    name: "{{ target_user }}"
-    groups: "{{ extra_groups }}"
-    append: true
-  become: true
-  # 提醒:docker 群組等同 root 權限(個人桌機可接受;伺服器環境勿用)
-
 - name: "extra | 安裝 Node.js(來源:{{ node_install_method }})"
   ansible.builtin.apt:
     name: nodejs
@@ -35,6 +27,17 @@
     enabled: true
     state: started
   become: true
+
+# 群組加入必須晚於 docker-ce 安裝:docker 群組由套件 postinst 建立,
+# 未安裝即跑 user 模組會以「Group docker does not exist」失敗。
+# video / render(systemd sysusers)與 dialout(發行版預設)則本就存在。
+- name: "extra | target_user 加入硬體/容器群組(append)"
+  ansible.builtin.user:
+    name: "{{ target_user }}"
+    groups: "{{ extra_groups }}"
+    append: true
+  become: true
+  # 提醒:docker 群組等同 root 權限(個人桌機可接受;伺服器環境勿用)
 
 # ---------- 工具目錄 ----------
 - name: "extra | 建立工具與字型目錄"
